@@ -24,6 +24,7 @@ var start_vehicle_position := Vector3(0.0, 0.0, -15.0)
 
 
 func _ready() -> void:
+	_setup_input()
 	_build_city()
 	_build_vehicle()
 	_build_player()
@@ -60,6 +61,21 @@ func _physics_process(delta: float) -> void:
 	_update_hud(delta)
 
 
+func _setup_input() -> void:
+	_bind_key("move_forward", KEY_W)
+	_bind_key("move_back", KEY_S)
+	_bind_key("move_left", KEY_A)
+	_bind_key("move_right", KEY_D)
+
+
+func _bind_key(action_name: String, keycode: Key) -> void:
+	if not InputMap.has_action(action_name):
+		InputMap.add_action(action_name)
+	var key_event := InputEventKey.new()
+	key_event.physical_keycode = keycode
+	InputMap.action_add_event(action_name, key_event)
+
+
 func _build_city() -> void:
 	var world_environment := WorldEnvironment.new()
 	var environment := Environment.new()
@@ -78,6 +94,16 @@ func _build_city() -> void:
 	sun.light_color = Color(1.0, 0.72, 0.66)
 	sun.light_energy = 0.8
 	add_child(sun)
+
+	var ground_body := StaticBody3D.new()
+	ground_body.name = "GroundCollision"
+	ground_body.position.y = -0.25
+	var ground_collision := CollisionShape3D.new()
+	var ground_shape := BoxShape3D.new()
+	ground_shape.size = Vector3(90, 0.5, 180)
+	ground_collision.shape = ground_shape
+	ground_body.add_child(ground_collision)
+	add_child(ground_body)
 
 	_add_box("Road", Vector3(0, -0.18, 0), Vector3(24, 0.35, 150), Color(0.105, 0.12, 0.16))
 	_add_box("Left sidewalk", Vector3(-13.3, -0.05, 0), Vector3(2.8, 0.45, 150), Color(0.32, 0.31, 0.34))
@@ -100,12 +126,22 @@ func _build_city() -> void:
 			var width := 7.0 + float(index % 3) * 1.3
 			var z := -62.0 + float(index) * 8.1
 			var x := side * (19.0 + float(index % 2) * 2.0)
+			var building_position := Vector3(x, height * 0.5, z)
+			var building_size := Vector3(width, height, 6.8)
 			_add_box(
 				"City building %02d" % index,
-				Vector3(x, height * 0.5, z),
-				Vector3(width, height, 6.8),
+				building_position,
+				building_size,
 				building_colors[index % building_colors.size()]
 			)
+			var building_body := StaticBody3D.new()
+			building_body.position = building_position
+			var building_collision := CollisionShape3D.new()
+			var building_shape := BoxShape3D.new()
+			building_shape.size = building_size
+			building_collision.shape = building_shape
+			building_body.add_child(building_collision)
+			add_child(building_body)
 			_add_windows(x, height, z, side, index)
 
 		for lamp_index in range(8):
@@ -252,20 +288,25 @@ func _interact() -> void:
 		player.visible = true
 		player.position = vehicle.position + vehicle.global_basis.x * 2.0
 		status_message = "Araçtan indin. Sokakları keşfet."
+		message_time = 4.0
 		return
 
-	if player.global_position.distance_to(vehicle.global_position) < 4.5:
+	var distance_to_car := player.global_position.distance_to(vehicle.global_position)
+	if not clue_found and distance_to_car < 4.5:
+		clue_found = true
+		status_message = "İPUCU: Hasarlı aracın plakasında siyah bir kurt amblemi var."
+		message_time = 5.0
+		return
+
+	if distance_to_car < 4.5:
 		in_vehicle = true
 		player.visible = false
 		status_message = "Araca bindin. WASD ile sür."
+		message_time = 4.0
 		return
 
-	if not clue_found and player.global_position.distance_to(vehicle.global_position) < 7.5:
-		clue_found = true
-		status_message = "İPUCU: Hasarlı aracın plakasında siyah bir kurt amblemi var."
-		return
-
-	status_message = "Yakında etkileşime geçebileceğin bir şey yok."
+	status_message = "Hasarlı araca yaklaş ve E tuşuna bas."
+	message_time = 3.0
 
 
 func _update_camera(delta: float) -> void:
@@ -325,8 +366,10 @@ func _build_hud() -> void:
 func _update_hud(delta: float) -> void:
 	if message_time > 0.0:
 		message_time -= delta
-	else:
+	elif not in_vehicle:
 		status_message = "Hasarlı araca yaklaş ve E tuşuna bas."
+	else:
+		status_message = "WASD ile sür · E ile araçtan in."
 	hud_label.text = status_message
 	if clue_found:
 		mission_label.text = "GÖREV 01 · İPUCU BULUNDU"
@@ -341,3 +384,4 @@ func _reset_world() -> void:
 	player.velocity = Vector3.ZERO
 	player.visible = true
 	status_message = "Başa döndün. Hasarlı aracı bul."
+	message_time = 4.0
